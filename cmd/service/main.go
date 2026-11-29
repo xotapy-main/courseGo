@@ -1,3 +1,4 @@
+// Package main provides main functionality.
 package main
 
 import (
@@ -22,15 +23,15 @@ func main() {
 	}
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	c, err := container.New(rootCtx, cfg)
 	if err != nil {
 		slog.Error("container init error", slog.String("error", err.Error()))
+		stop()
 		os.Exit(1)
 	}
 
-	c.Poller.Start(rootCtx)
+	c.Poller.Start(context.WithoutCancel(rootCtx))
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

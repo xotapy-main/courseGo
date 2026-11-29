@@ -1,3 +1,4 @@
+// Package postgres provides postgres functionality.
 package postgres
 
 import (
@@ -17,6 +18,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// Config holds PostgreSQL connection pool settings.
+// Config holds PostgreSQL connection pool settings.
 type Config struct {
 	URL            string
 	MaxConns       int32
@@ -129,6 +132,9 @@ func parseSQLMetadata(sql string) (string, string) {
 	return op, coll
 }
 
+// NewPool creates and pings a new PostgreSQL connection pool.
+
+// NewPool creates and pings a new PostgreSQL connection pool.
 func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 	poolCfg, err := pgxpool.ParseConfig(cfg.URL)
 	if err != nil {

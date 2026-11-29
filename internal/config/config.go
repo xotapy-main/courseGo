@@ -1,3 +1,5 @@
+// Package config provides application configuration loading.
+// Package config provides application configuration loading.
 package config
 
 import (
@@ -7,6 +9,9 @@ import (
 	"time"
 )
 
+// Config holds service configuration parameters.
+
+// Config holds service configuration parameters.
 type Config struct {
 	HTTPAddr               string
 	DatabaseURL            string
@@ -26,8 +31,10 @@ type Config struct {
 	PositionQueueSize      int
 	PushHTTPURL            string
 	PushRequestTimeout     time.Duration
+	// Load reads configuration from environment variables.
 }
 
+// Load reads configuration from environment variables.
 func Load() (*Config, error) {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {

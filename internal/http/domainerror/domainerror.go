@@ -1,3 +1,4 @@
+// Package domainerror provides domainerror functionality.
 package domainerror
 
 import (
@@ -9,6 +10,7 @@ import (
 	api "github.com/xotapy-main/courseGo/internal/generated"
 )
 
+// Problem maps an error to an RFC 9457 Problem detail.
 func Problem(err error, instance string) (int, api.Problem) {
 	var valErr *trip.ValidationError
 	if errors.As(err, &valErr) {
@@ -67,6 +69,7 @@ func Problem(err error, instance string) (int, api.Problem) {
 	}
 }
 
+// Write writes an error response in RFC 9457 Problem Details format.
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	status, prob := Problem(err, r.URL.Path)
 	w.Header().Set("Content-Type", "application/problem+json")

@@ -10,6 +10,8 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// Request holds input data for creating a trip.
+// Request holds input data for creating a trip.
 type Request struct {
 	UserID     uuid.UUID
 	DriverID   uuid.UUID
@@ -18,18 +20,25 @@ type Request struct {
 	Price      int64
 }
 
+// Usecase handles trip creation.
+
+// Usecase handles trip creation.
 type Usecase struct {
 	tripRepo  tripRepository
 	txManager txManager
+	// New creates a new trip creation Usecase.
 }
 
+// New creates a new trip creation Usecase.
 func New(tripRepo tripRepository, txManager txManager) *Usecase {
 	return &Usecase{
 		tripRepo:  tripRepo,
 		txManager: txManager,
+		// Execute creates a new trip.
 	}
 }
 
+// Execute creates a new trip.
 func (u *Usecase) Execute(ctx context.Context, req Request) (*model.Trip, error) {
 	now := time.Now().UTC()
 	tr, err := trip.NewTrip(req.UserID, req.DriverID, req.StartPoint, req.EndPoint, req.Price, now)

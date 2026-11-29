@@ -5,19 +5,20 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/metric"
 
 	api "github.com/xotapy-main/courseGo/internal/generated"
 	"github.com/xotapy-main/courseGo/internal/http/domainerror"
 )
 
+// Handler is an exported symbol.
 type Handler struct {
 	uc             usecase
 	logger         *slog.Logger
 	tripsCompleted metric.Int64Counter
 }
 
+// New creates a new trip finish handler.
 func New(uc usecase, logger *slog.Logger, tripsCompleted metric.Int64Counter) *Handler {
 	return &Handler{
 		uc:             uc,
@@ -26,8 +27,9 @@ func New(uc usecase, logger *slog.Logger, tripsCompleted metric.Int64Counter) *H
 	}
 }
 
+// Handle is an exported symbol.
 func (h *Handler) Handle(w http.ResponseWriter, r *http.Request, tripID api.TripId) {
-	res, err := h.uc.Execute(r.Context(), uuid.UUID(tripID))
+	res, err := h.uc.Execute(r.Context(), tripID)
 	if err != nil {
 		domainerror.Write(w, r, err)
 		return

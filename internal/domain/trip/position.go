@@ -7,6 +7,8 @@ import (
 
 const maxFutureSkew = time.Minute
 
+// ValidatePosition validates geographic coordinates and timestamp.
+// ValidatePosition validates geographic coordinates and timestamp.
 func ValidatePosition(lat, lon float64, recordedAt, now time.Time) error {
 	if math.IsNaN(lat) || math.IsInf(lat, 0) || lat < -90 || lat > 90 {
 		return NewValidationError("latitude", "must be between -90 and 90")

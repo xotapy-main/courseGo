@@ -14,6 +14,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
+// Metrics is an exported symbol.
 type Metrics struct {
 	HTTPRequestDuration     metric.Float64Histogram
 	HTTPActiveRequests      metric.Int64UpDownCounter
@@ -28,6 +29,7 @@ type Metrics struct {
 	PositionsSaved          metric.Int64Counter
 }
 
+// NewNoopMetrics returns a no-op Metrics instance.
 func NewNoopMetrics() *Metrics {
 	meter := noop.NewMeterProvider().Meter("noop")
 	httpDur, _ := meter.Float64Histogram("http.server.request.duration")
@@ -57,6 +59,7 @@ func NewNoopMetrics() *Metrics {
 	}
 }
 
+// InitMetrics initializes OpenTelemetry metrics and instruments.
 func InitMetrics(ctx context.Context, serviceName, endpoint, protocol string) (*Metrics, *sdkmetric.MeterProvider, error) {
 	cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
 

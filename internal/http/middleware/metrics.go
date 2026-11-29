@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// Metrics records HTTP request duration and active requests.
 func Metrics(router chi.Routes, durationHist metric.Float64Histogram, activeCounter metric.Int64UpDownCounter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

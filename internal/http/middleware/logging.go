@@ -1,3 +1,4 @@
+// Package middleware provides middleware functionality.
 package middleware
 
 import (
@@ -18,6 +19,7 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Logging logs incoming HTTP requests and response statuses.
 func Logging(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

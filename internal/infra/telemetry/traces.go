@@ -14,6 +14,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.24.0"
 )
 
+// InitTracer initializes the OpenTelemetry tracer provider.
 func InitTracer(ctx context.Context, serviceName, endpoint, protocol, samplerName string) (*sdktrace.TracerProvider, error) {
 	cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
 

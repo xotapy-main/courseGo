@@ -9,11 +9,13 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// Usecase is an exported symbol.
 type Usecase struct {
 	tripRepo  tripRepository
 	txManager txManager
 }
 
+// New creates a new trip finish Usecase.
 func New(tripRepo tripRepository, txManager txManager) *Usecase {
 	return &Usecase{
 		tripRepo:  tripRepo,
@@ -21,6 +23,7 @@ func New(tripRepo tripRepository, txManager txManager) *Usecase {
 	}
 }
 
+// Execute is an exported symbol.
 func (u *Usecase) Execute(ctx context.Context, id uuid.UUID) (*model.Trip, error) {
 	now := time.Now().UTC()
 	var finished *model.Trip

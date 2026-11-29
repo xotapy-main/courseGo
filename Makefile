@@ -12,15 +12,16 @@ lint:
 	golangci-lint run ./...
 
 test:
-	go test -race -coverprofile=coverage.out -covermode=atomic ./internal/domain/... ./internal/usecase/... ./internal/http/...
-	go tool cover -func=coverage.out
+	go test -race ./...
+	go test -coverprofile=coverage.out ./internal/domain/... ./internal/usecase/...
 
 test-integration:
 	go test -v -tags=integration ./internal/repository/...
 
 migrate:
 	goose -dir migrations postgres "$$DATABASE_URL" up
-
+migrate-down:
+	goose -dir migrations postgres "$$DATABASE_URL" down
 build:
 	go build -o bin/service cmd/service/main.go
 

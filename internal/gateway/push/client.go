@@ -1,3 +1,4 @@
+// Package push provides push functionality.
 package push
 
 import (
@@ -7,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -23,10 +25,15 @@ import (
 const kindRequestPosition = "REQUEST_POSITION"
 
 var (
+	// ErrClientStatus is an exported symbol.
 	ErrClientStatus = errors.New("push service 4xx error")
+	// ErrServerStatus indicates a 5xx response from push service.
 	ErrServerStatus = errors.New("push service 5xx error")
+	// ErrUnexpectedStatus indicates an unexpected HTTP status code from push service.
+	ErrUnexpectedStatus = errors.New("unexpected status code")
 )
 
+// StatusError is an exported symbol.
 type StatusError struct {
 	StatusCode int
 	Body       string
@@ -42,19 +49,26 @@ func (e *StatusError) Unwrap() error {
 }
 
 type sendRequest struct {
+	RequestID   string            `json:"request_id"`
 	RecipientID string            `json:"recipient_id"`
 	Kind        string            `json:"kind"`
 	Data        map[string]string `json:"data"`
 }
 
+// Client is an exported symbol.
 type Client struct {
 	baseURL    string
 	httpClient *http.Client
 	transport  *http.Transport
+	logger     *slog.Logger
 	tracer     trace.Tracer
 }
 
-func NewClient(baseURL string, timeout time.Duration) *Client {
+// NewClient creates a new push service HTTP client.
+func NewClient(baseURL string, timeout time.Duration, logger *slog.Logger) *Client {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
 	tr := &http.Transport{
 		DialContext: (&net.Dialer{
 			Timeout:   timeout,
@@ -74,14 +88,19 @@ func NewClient(baseURL string, timeout time.Duration) *Client {
 			Transport: otelhttp.NewTransport(tr),
 		},
 		transport: tr,
+		logger:    logger,
 		tracer:    otel.Tracer("trip-service"),
 	}
 }
 
+// RequestPosition is an exported symbol.
 func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID) error {
+	requestID := uuid.NewString()
+
 	ctx, span := c.tracer.Start(ctx, "push.request_position",
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(
+			attribute.String("push.request_id", requestID),
 			attribute.String("trip.id", tripID.String()),
 			attribute.String("driver.id", driverID.String()),
 			attribute.String("push.kind", kindRequestPosition),
@@ -90,6 +109,7 @@ func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID
 	defer span.End()
 
 	payload, err := json.Marshal(sendRequest{
+		RequestID:   requestID,
 		RecipientID: driverID.String(),
 		Kind:        kindRequestPosition,
 		Data:        map[string]string{"trip_id": tripID.String()},
@@ -108,18 +128,30 @@ func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	c.logger.DebugContext(ctx, "send push request",
+		slog.String("request_id", requestID),
+		slog.String("trip.id", tripID.String()),
+		slog.String("driver_id", driverID.String()),
+	)
+
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		span.SetAttributes(attribute.String("error.type", "transport_error"))
-		return fmt.Errorf("send push request: %w", err)
+		return fmt.Errorf("send push request (request_id=%s: %w", requestID, err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}()
+	if resp.StatusCode == http.StatusAccepted {
+		return nil
+	}
 
 	if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
+		c.logger.WarnContext(ctx, "push service returned status code",
+			slog.String("request_id", requestID),
+			slog.Int("status_code", resp.StatusCode))
 		return nil
 	}
 
@@ -132,11 +164,18 @@ func (c *Client) RequestPosition(ctx context.Context, driverID, tripID uuid.UUID
 		return &StatusError{StatusCode: resp.StatusCode, Body: bodyStr, Base: ErrClientStatus}
 	}
 
-	span.SetStatus(codes.Error, "5xx response")
-	span.SetAttributes(attribute.String("error.type", "http_5xx"))
-	return &StatusError{StatusCode: resp.StatusCode, Body: bodyStr, Base: ErrServerStatus}
+	if resp.StatusCode >= http.StatusInternalServerError {
+		span.SetStatus(codes.Error, "5xx response")
+		span.SetAttributes(attribute.String("error.type", "http_5xx"))
+		return &StatusError{StatusCode: resp.StatusCode, Body: bodyStr, Base: ErrServerStatus}
+	}
+
+	span.SetStatus(codes.Error, "unexpected response status")
+	span.SetAttributes(attribute.String("error.type", "http_unexpected"))
+	return &StatusError{StatusCode: resp.StatusCode, Body: bodyStr, Base: ErrUnexpectedStatus}
 }
 
+// Close is an exported symbol.
 func (c *Client) Close() {
 	c.httpClient.CloseIdleConnections()
 	c.transport.CloseIdleConnections()

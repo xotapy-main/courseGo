@@ -323,3 +323,44 @@ func TestPoller_PushErrorDoesNotCrashWorker(t *testing.T) {
 
 	require.NoError(t, poller.Shutdown(context.Background()))
 }
+
+func TestPoller_PanicInPushDoesNotCrashWorker(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := NewMockstaleTripRepository(ctrl)
+	gw := NewMockpushGateway(ctrl)
+	ticker := newFakeTicker()
+
+	trip1 := model.StaleTrip{ID: uuid.New(), DriverID: uuid.New()}
+	trip2 := model.StaleTrip{ID: uuid.New(), DriverID: uuid.New()}
+
+	repo.EXPECT().FindStaleActiveTrips(gomock.Any(), time.Minute).Return([]model.StaleTrip{trip1, trip2}, nil).Times(1)
+
+	done := make(chan struct{})
+	gomock.InOrder(
+		gw.EXPECT().RequestPosition(gomock.Any(), trip1.DriverID, trip1.ID).DoAndReturn(
+			func(_ context.Context, _, _ uuid.UUID) error {
+				panic("boom")
+			},
+		),
+		gw.EXPECT().RequestPosition(gomock.Any(), trip2.DriverID, trip2.ID).DoAndReturn(
+			func(_ context.Context, _, _ uuid.UUID) error {
+				close(done)
+				return nil
+			},
+		),
+	)
+
+	poller := positions.New(repo, gw, ticker, discardLogger(), positions.Metrics{}, positions.Config{
+		CheckInterval:  time.Second,
+		StaleAfter:     time.Minute,
+		Workers:        1,
+		QueueSize:      10,
+		RequestTimeout: time.Second,
+	})
+
+	poller.Start(context.Background())
+	ticker.Tick()
+	<-done
+
+	require.NoError(t, poller.Shutdown(context.Background()))
+}

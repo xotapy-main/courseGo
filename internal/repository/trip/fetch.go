@@ -14,6 +14,8 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// GetByID fetches a trip by its identifier.
+// GetByID fetches a trip by its identifier.
 func (r *RepositoryImpl) GetByID(ctx context.Context, id uuid.UUID) (*model.Trip, error) {
 	query, args, err := r.sb.Select(
 		"id", "user_id", "driver_id",
@@ -41,6 +43,9 @@ func (r *RepositoryImpl) GetByID(ctx context.Context, id uuid.UUID) (*model.Trip
 	return t, nil
 }
 
+// Finish marks an active trip as completed.
+
+// Finish marks an active trip as completed.
 func (r *RepositoryImpl) Finish(ctx context.Context, id uuid.UUID, finishedAt time.Time) (*model.Trip, error) {
 	query, args, err := r.sb.Update("trips").
 		Set("status", string(domaintrip.StatusCompleted)).

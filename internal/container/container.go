@@ -1,3 +1,4 @@
+// Package container provides container functionality.
 package container
 
 import (
@@ -96,6 +97,7 @@ func (a *apiAdapter) Ready(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// Container is an exported symbol.
 type Container struct {
 	Router         http.Handler
 	Pool           *pgxpool.Pool
@@ -106,6 +108,7 @@ type Container struct {
 	PushClient     *push.Client
 }
 
+// New creates and initializes the application dependency container.
 func New(ctx context.Context, cfg *config.Config) (*Container, error) {
 	logger := telemetry.InitLogger(cfg.LogLevel)
 
@@ -133,7 +136,7 @@ func New(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 	txMgr := transaction.New(pool)
 	tripRepo := repotrip.New(pool)
-	pushClient := push.NewClient(cfg.PushHTTPURL, cfg.PushRequestTimeout)
+	pushClient := push.NewClient(cfg.PushHTTPURL, cfg.PushRequestTimeout, logger)
 
 	poller := workerpositions.New(
 		tripRepo,

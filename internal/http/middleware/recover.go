@@ -9,6 +9,7 @@ import (
 	"github.com/xotapy-main/courseGo/internal/http/domainerror"
 )
 
+// Recover recovers from panics in HTTP handlers.
 func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

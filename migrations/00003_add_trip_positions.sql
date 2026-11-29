@@ -22,3 +22,4 @@ CREATE INDEX IF NOT EXISTS idx_trips_active_stale
 DROP INDEX IF EXISTS idx_trips_active_stale;
 DROP INDEX IF EXISTS idx_trip_positions_trip_recorded;
 DROP TABLE IF EXISTS trip_positions;
+ALTER TABLE trips DROP COLUMN IF EXISTS last_position_at;

@@ -6,6 +6,7 @@ type realTicker struct {
 	t *time.Ticker
 }
 
+// NewRealTicker creates a Ticker backed by time.NewTicker.
 func NewRealTicker(d time.Duration) Ticker {
 	return &realTicker{t: time.NewTicker(d)}
 }

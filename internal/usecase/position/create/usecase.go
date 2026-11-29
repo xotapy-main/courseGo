@@ -10,12 +10,15 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// Request holds input data for recording a trip position.
+// Request holds input data for recording a trip position.
 type Request struct {
 	TripID      uuid.UUID
 	Coordinates model.Point
 	RecordedAt  time.Time
 }
 
+// Usecase is an exported symbol.
 type Usecase struct {
 	repo      positionRepository
 	txManager txManager
@@ -23,6 +26,7 @@ type Usecase struct {
 	now       func() time.Time
 }
 
+// New creates a new position creation Usecase.
 func New(repo positionRepository, txMgr txManager, canceller pollCanceller) *Usecase {
 	return &Usecase{
 		repo:      repo,
@@ -32,6 +36,7 @@ func New(repo positionRepository, txMgr txManager, canceller pollCanceller) *Use
 	}
 }
 
+// Execute is an exported symbol.
 func (u *Usecase) Execute(ctx context.Context, req Request) (*model.Position, error) {
 	if err := domaintrip.ValidatePosition(req.Coordinates.Latitude, req.Coordinates.Longitude, req.RecordedAt, u.now()); err != nil {
 		return nil, err

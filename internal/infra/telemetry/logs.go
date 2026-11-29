@@ -1,3 +1,4 @@
+// Package telemetry provides telemetry functionality.
 package telemetry
 
 import (
@@ -8,10 +9,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+// TraceHandler is an exported symbol.
 type TraceHandler struct {
 	slog.Handler
 }
 
+// Handle is an exported symbol.
 func (h *TraceHandler) Handle(ctx context.Context, r slog.Record) error {
 	span := trace.SpanFromContext(ctx)
 	if span.SpanContext().IsValid() {
@@ -23,6 +26,7 @@ func (h *TraceHandler) Handle(ctx context.Context, r slog.Record) error {
 	return h.Handler.Handle(ctx, r)
 }
 
+// InitLogger initializes the structured slog logger.
 func InitLogger(levelStr string) *slog.Logger {
 	var level slog.Level
 	switch levelStr {

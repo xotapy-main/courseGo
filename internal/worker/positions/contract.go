@@ -19,6 +19,7 @@ type (
 		RequestPosition(ctx context.Context, driverID, tripID uuid.UUID) error
 	}
 
+	// Ticker is an exported symbol.
 	Ticker interface {
 		C() <-chan time.Time
 		Stop()

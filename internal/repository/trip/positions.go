@@ -13,6 +13,8 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// UpdateLastPositionAt updates last_position_at if recordedAt is newer.
+// UpdateLastPositionAt updates last_position_at if recordedAt is newer.
 func (r *RepositoryImpl) UpdateLastPositionAt(ctx context.Context, tripID uuid.UUID, recordedAt time.Time) error {
 	exec := transaction.GetExecutor(ctx, r.pool)
 	const query = `
@@ -43,6 +45,9 @@ func (r *RepositoryImpl) UpdateLastPositionAt(ctx context.Context, tripID uuid.U
 	return nil
 }
 
+// InsertPosition inserts a new coordinate record for a trip.
+
+// InsertPosition inserts a new coordinate record for a trip.
 func (r *RepositoryImpl) InsertPosition(ctx context.Context, pos *model.Position) (int64, error) {
 	exec := transaction.GetExecutor(ctx, r.pool)
 	query, args, err := r.sb.
@@ -61,8 +66,10 @@ func (r *RepositoryImpl) InsertPosition(ctx context.Context, pos *model.Position
 	}
 
 	return id, nil
+	// ListPositions returns all recorded positions for a trip ordered chronologically.
 }
 
+// ListPositions returns all recorded positions for a trip ordered chronologically.
 func (r *RepositoryImpl) ListPositions(ctx context.Context, tripID uuid.UUID) ([]model.Position, error) {
 	if _, err := r.GetByID(ctx, tripID); err != nil {
 		return nil, err
@@ -97,9 +104,11 @@ func (r *RepositoryImpl) ListPositions(ctx context.Context, tripID uuid.UUID) ([
 		return nil, fmt.Errorf("iterate positions: %w", err)
 	}
 
+	// FindStaleActiveTrips returns active trips without recent position updates.
 	return positions, nil
 }
 
+// FindStaleActiveTrips returns active trips without recent position updates.
 func (r *RepositoryImpl) FindStaleActiveTrips(ctx context.Context, staleAfter time.Duration) ([]model.StaleTrip, error) {
 	exec := transaction.GetExecutor(ctx, r.pool)
 	const query = `

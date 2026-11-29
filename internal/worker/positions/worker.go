@@ -2,7 +2,9 @@ package positions
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -20,11 +22,12 @@ const (
 	resultQueued    = "queued"
 	resultDuplicate = "duplicate"
 	resultDropped   = "dropped"
-	resultOK        = "ok"
+	resultSuccess   = "success"
 	resultError     = "error"
 	resultCancelled = "cancelled"
 )
 
+// Config is an exported symbol.
 type Config struct {
 	CheckInterval  time.Duration
 	StaleAfter     time.Duration
@@ -33,6 +36,7 @@ type Config struct {
 	RequestTimeout time.Duration
 }
 
+// Metrics is an exported symbol.
 type Metrics struct {
 	StaleChecks     metric.Int64Counter
 	QueueSize       metric.Int64UpDownCounter
@@ -48,6 +52,7 @@ type pollTask struct {
 	scanSpanCtx trace.SpanContext
 }
 
+// Poller is an exported symbol.
 type Poller struct {
 	repo    staleTripRepository
 	pushGW  pushGateway
@@ -69,6 +74,7 @@ type Poller struct {
 	stopOnce      sync.Once
 }
 
+// New creates a new stale trip position Poller.
 func New(
 	repo staleTripRepository,
 	pushGW pushGateway,
@@ -94,6 +100,7 @@ func New(
 	}
 }
 
+// Start is an exported symbol.
 func (p *Poller) Start(ctx context.Context) {
 	scannerCtx, scannerCancel := context.WithCancel(ctx)
 	workersCtx, workersCancel := context.WithCancel(context.Background())
@@ -110,12 +117,14 @@ func (p *Poller) Start(ctx context.Context) {
 	go p.runScanner(scannerCtx)
 }
 
+// Cancel is an exported symbol.
 func (p *Poller) Cancel(tripID uuid.UUID) {
 	p.mu.Lock()
 	delete(p.inFlight, tripID)
 	p.mu.Unlock()
 }
 
+// Shutdown is an exported symbol.
 func (p *Poller) Shutdown(ctx context.Context) error {
 	p.stopOnce.Do(func() {
 		if p.scannerCancel != nil {
@@ -176,21 +185,31 @@ func (p *Poller) scanOnce(ctx context.Context) {
 		return
 	}
 
+	var dropped int
 	spanCtx := span.SpanContext()
 	for _, t := range trips {
 		if ctx.Err() != nil {
 			return
 		}
-		p.enqueue(scanCtx, t, spanCtx)
+		if p.enqueue(scanCtx, t, spanCtx) == resultDropped {
+			dropped++
+		}
+	}
+
+	if dropped > 0 {
+		p.logger.WarnContext(scanCtx, "position poll queue is full, tasks dropped",
+			slog.Int("dropped", dropped),
+			slog.Int("queue_size", p.cfg.QueueSize),
+		)
 	}
 }
 
-func (p *Poller) enqueue(ctx context.Context, t model.StaleTrip, scanSpanCtx trace.SpanContext) {
+func (p *Poller) enqueue(ctx context.Context, t model.StaleTrip, scanSpanCtx trace.SpanContext) string {
 	p.mu.Lock()
 	if _, exists := p.inFlight[t.ID]; exists {
 		p.mu.Unlock()
 		p.recordStaleCheck(ctx, resultDuplicate)
-		return
+		return resultDuplicate
 	}
 
 	p.seq++
@@ -207,13 +226,11 @@ func (p *Poller) enqueue(ctx context.Context, t model.StaleTrip, scanSpanCtx tra
 		p.mu.Unlock()
 		p.recordQueueSize(ctx, 1)
 		p.recordStaleCheck(ctx, resultQueued)
+		return resultQueued
 	default:
 		p.mu.Unlock()
 		p.recordStaleCheck(ctx, resultDropped)
-		p.recordPositionRequest(ctx, resultDropped)
-		p.logger.WarnContext(ctx, "position poll queue is full, task dropped",
-			slog.String("trip_id", t.ID.String()),
-		)
+		return resultDropped
 	}
 }
 
@@ -261,18 +278,32 @@ func (p *Poller) processTask(ctx context.Context, task pollTask) {
 	p.recordWorkersActive(taskCtx, 1)
 	defer p.recordWorkersActive(taskCtx, -1)
 
+	start := time.Now()
+	defer func() {
+		if r := recover(); r != nil {
+			duration := time.Since(start).Seconds()
+			span.SetStatus(codes.Error, fmt.Sprintf("panic: %v", r))
+			span.SetAttributes(attribute.String("error.type", "panic"))
+			p.recordRequestDuration(taskCtx, duration, resultError)
+			p.recordPositionRequest(taskCtx, resultError)
+			p.logger.ErrorContext(taskCtx, "panic in position worker",
+				slog.Any("panic", r),
+				slog.String("trip_id", task.tripID.String()),
+				slog.String("stack", string(debug.Stack())),
+			)
+		}
+	}()
+
 	reqCtx, cancel := context.WithTimeout(taskCtx, p.cfg.RequestTimeout)
 	defer cancel()
 
-	start := time.Now()
 	err := p.pushGW.RequestPosition(reqCtx, task.driverID, task.tripID)
 	duration := time.Since(start).Seconds()
-
-	p.recordRequestDuration(taskCtx, duration)
 
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error())
 		span.SetAttributes(attribute.String("error.type", "push_error"))
+		p.recordRequestDuration(taskCtx, duration, resultError)
 		p.recordPositionRequest(taskCtx, resultError)
 		p.logger.ErrorContext(taskCtx, "push position request failed",
 			slog.String("trip_id", task.tripID.String()),
@@ -282,7 +313,8 @@ func (p *Poller) processTask(ctx context.Context, task pollTask) {
 		return
 	}
 
-	p.recordPositionRequest(taskCtx, resultOK)
+	p.recordRequestDuration(taskCtx, duration, resultSuccess)
+	p.recordPositionRequest(taskCtx, resultSuccess)
 	p.logger.InfoContext(taskCtx, "push position request sent",
 		slog.String("trip_id", task.tripID.String()),
 		slog.String("driver_id", task.driverID.String()),
@@ -313,8 +345,8 @@ func (p *Poller) recordPositionRequest(ctx context.Context, result string) {
 	}
 }
 
-func (p *Poller) recordRequestDuration(ctx context.Context, seconds float64) {
+func (p *Poller) recordRequestDuration(ctx context.Context, seconds float64, result string) {
 	if p.metrics.RequestDuration != nil {
-		p.metrics.RequestDuration.Record(ctx, seconds)
+		p.metrics.RequestDuration.Record(ctx, seconds, metric.WithAttributes(attribute.String("result", result)))
 	}
 }

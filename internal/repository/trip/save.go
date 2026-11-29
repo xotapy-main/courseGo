@@ -12,6 +12,8 @@ import (
 	"github.com/xotapy-main/courseGo/internal/model"
 )
 
+// Save persists a new trip with idempotency support.
+// Save persists a new trip with idempotency support.
 func (r *RepositoryImpl) Save(ctx context.Context, t *model.Trip) error {
 	query, args, err := r.sb.Insert("trips").
 		Columns(
@@ -46,6 +48,9 @@ func (r *RepositoryImpl) Save(ctx context.Context, t *model.Trip) error {
 	return nil
 }
 
+// InsertHistory appends a status transition record.
+
+// InsertHistory appends a status transition record.
 func (r *RepositoryImpl) InsertHistory(ctx context.Context, record *model.TripStatusHistory) error {
 	query, args, err := r.sb.Insert("trip_status_history").
 		Columns("trip_id", "status", "changed_at").
