@@ -71,21 +71,40 @@ func (r *RepositoryImpl) InsertPosition(ctx context.Context, pos *model.Position
 
 // ListPositions returns all recorded positions for a trip ordered chronologically.
 func (r *RepositoryImpl) ListPositions(ctx context.Context, tripID uuid.UUID) ([]model.Position, error) {
+	return r.ListPositionsFiltered(ctx, tripID, model.PositionFilter{})
+}
+
+// ListPositionsFiltered returns positions of a trip within an optional time range.
+func (r *RepositoryImpl) ListPositionsFiltered(
+	ctx context.Context,
+	tripID uuid.UUID,
+	filter model.PositionFilter,
+) ([]model.Position, error) {
 	if _, err := r.GetByID(ctx, tripID); err != nil {
 		return nil, err
 	}
-
 	exec := transaction.GetExecutor(ctx, r.pool)
-	query, args, err := r.sb.
+
+	builder := r.sb.
 		Select("id", "trip_id", "latitude", "longitude", "recorded_at").
 		From("trip_positions").
 		Where(sq.Eq{"trip_id": tripID}).
-		OrderBy("recorded_at ASC", "id ASC").
-		ToSql()
+		OrderBy("recorded_at ASC", "id ASC")
+
+	if filter.From != nil {
+		builder = builder.Where(sq.GtOrEq{"recorded_at": *filter.From})
+	}
+	if filter.To != nil {
+		builder = builder.Where(sq.LtOrEq{"recorded_at": *filter.To})
+	}
+	if filter.Limit > 0 {
+		builder = builder.Limit(uint64(filter.Limit))
+	}
+
+	query, args, err := builder.ToSql()
 	if err != nil {
 		return nil, fmt.Errorf("build list positions query: %w", err)
 	}
-
 	rows, err := exec.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query positions: %w", err)
@@ -103,8 +122,6 @@ func (r *RepositoryImpl) ListPositions(ctx context.Context, tripID uuid.UUID) ([
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate positions: %w", err)
 	}
-
-	// FindStaleActiveTrips returns active trips without recent position updates.
 	return positions, nil
 }
 

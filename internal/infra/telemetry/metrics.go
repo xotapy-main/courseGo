@@ -16,17 +16,23 @@ import (
 
 // Metrics is an exported symbol.
 type Metrics struct {
-	HTTPRequestDuration     metric.Float64Histogram
-	HTTPActiveRequests      metric.Int64UpDownCounter
-	DBOperationDuration     metric.Float64Histogram
-	TripsCreated            metric.Int64Counter
-	TripsCompleted          metric.Int64Counter
-	StaleChecks             metric.Int64Counter
-	PositionQueueSize       metric.Int64UpDownCounter
-	PositionWorkersActive   metric.Int64UpDownCounter
-	PositionRequests        metric.Int64Counter
-	PositionRequestDuration metric.Float64Histogram
-	PositionsSaved          metric.Int64Counter
+	HTTPRequestDuration      metric.Float64Histogram
+	HTTPActiveRequests       metric.Int64UpDownCounter
+	DBOperationDuration      metric.Float64Histogram
+	TripsCreated             metric.Int64Counter
+	TripsCompleted           metric.Int64Counter
+	StaleChecks              metric.Int64Counter
+	PositionQueueSize        metric.Int64UpDownCounter
+	PositionWorkersActive    metric.Int64UpDownCounter
+	PositionRequests         metric.Int64Counter
+	PositionRequestDuration  metric.Float64Histogram
+	PositionsSaved           metric.Int64Counter
+	RPCServerDuration        metric.Float64Histogram
+	RPCClientDuration        metric.Float64Histogram
+	MessagingPublishDuration metric.Float64Histogram
+	EventsPublished          metric.Int64Counter
+	CommandsConsumed         metric.Int64Counter
+	ConsumerLag              metric.Int64Gauge
 }
 
 // NewNoopMetrics returns a no-op Metrics instance.
@@ -43,19 +49,31 @@ func NewNoopMetrics() *Metrics {
 	posRequests, _ := meter.Int64Counter("tripgo.position_requests")
 	posReqDuration, _ := meter.Float64Histogram("tripgo.position_requests.duration")
 	posSaved, _ := meter.Int64Counter("tripgo.positions.saved")
+	rpcServerDur, _ := meter.Float64Histogram("rpc.server.duration")
+	rpcClientDur, _ := meter.Float64Histogram("rpc.client.duration")
+	pubDur, _ := meter.Float64Histogram("messaging.publish.duration")
+	eventsPub, _ := meter.Int64Counter("tripgo.events.published")
+	cmdConsumed, _ := meter.Int64Counter("tripgo.commands.consumed")
+	lag, _ := meter.Int64Gauge("tripgo.consumer.lag")
 
 	return &Metrics{
-		HTTPRequestDuration:     httpDur,
-		HTTPActiveRequests:      httpAct,
-		DBOperationDuration:     dbDur,
-		TripsCreated:            created,
-		TripsCompleted:          completed,
-		StaleChecks:             staleChecks,
-		PositionQueueSize:       queueSize,
-		PositionWorkersActive:   workersActive,
-		PositionRequests:        posRequests,
-		PositionRequestDuration: posReqDuration,
-		PositionsSaved:          posSaved,
+		HTTPRequestDuration:      httpDur,
+		HTTPActiveRequests:       httpAct,
+		DBOperationDuration:      dbDur,
+		TripsCreated:             created,
+		TripsCompleted:           completed,
+		StaleChecks:              staleChecks,
+		PositionQueueSize:        queueSize,
+		PositionWorkersActive:    workersActive,
+		PositionRequests:         posRequests,
+		PositionRequestDuration:  posReqDuration,
+		PositionsSaved:           posSaved,
+		RPCServerDuration:        rpcServerDur,
+		RPCClientDuration:        rpcClientDur,
+		MessagingPublishDuration: pubDur,
+		EventsPublished:          eventsPub,
+		CommandsConsumed:         cmdConsumed,
+		ConsumerLag:              lag,
 	}
 }
 
@@ -149,18 +167,48 @@ func newMetricsFromMeter(meter metric.Meter) (*Metrics, error) {
 	if err != nil {
 		return nil, err
 	}
+	rpcServerDur, err := meter.Float64Histogram("rpc.server.duration", metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	rpcClientDur, err := meter.Float64Histogram("rpc.client.duration", metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	pubDur, err := meter.Float64Histogram("messaging.publish.duration", metric.WithUnit("s"))
+	if err != nil {
+		return nil, err
+	}
+	eventsPub, err := meter.Int64Counter("tripgo.events.published", metric.WithUnit("{event}"))
+	if err != nil {
+		return nil, err
+	}
+	cmdConsumed, err := meter.Int64Counter("tripgo.commands.consumed", metric.WithUnit("{command}"))
+	if err != nil {
+		return nil, err
+	}
+	lag, err := meter.Int64Gauge("tripgo.consumer.lag", metric.WithUnit("{message}"))
+	if err != nil {
+		return nil, err
+	}
 
 	return &Metrics{
-		HTTPRequestDuration:     httpDur,
-		HTTPActiveRequests:      httpAct,
-		DBOperationDuration:     dbDur,
-		TripsCreated:            created,
-		TripsCompleted:          completed,
-		StaleChecks:             staleChecks,
-		PositionQueueSize:       queueSize,
-		PositionWorkersActive:   workersActive,
-		PositionRequests:        posRequests,
-		PositionRequestDuration: posReqDuration,
-		PositionsSaved:          posSaved,
+		HTTPRequestDuration:      httpDur,
+		HTTPActiveRequests:       httpAct,
+		DBOperationDuration:      dbDur,
+		TripsCreated:             created,
+		TripsCompleted:           completed,
+		StaleChecks:              staleChecks,
+		PositionQueueSize:        queueSize,
+		PositionWorkersActive:    workersActive,
+		PositionRequests:         posRequests,
+		PositionRequestDuration:  posReqDuration,
+		PositionsSaved:           posSaved,
+		RPCServerDuration:        rpcServerDur,
+		RPCClientDuration:        rpcClientDur,
+		MessagingPublishDuration: pubDur,
+		EventsPublished:          eventsPub,
+		CommandsConsumed:         cmdConsumed,
+		ConsumerLag:              lag,
 	}, nil
 }

@@ -3,6 +3,8 @@ version: "2"
 run:
   timeout: 5m
   tests: true
+  exclude-dirs:
+    - internal/generated
 
 linters:
   default: none

@@ -16,6 +16,12 @@ import (
 
 // InitTracer initializes the OpenTelemetry tracer provider.
 func InitTracer(ctx context.Context, serviceName, endpoint, protocol, samplerName string) (*sdktrace.TracerProvider, error) {
+	// W3C TraceContext must be installed before any transport starts:
+	// it is what puts traceparent into gRPC metadata and Kafka headers.
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+		propagation.TraceContext{},
+		propagation.Baggage{},
+	))
 	cleanEndpoint := strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
 
 	var (

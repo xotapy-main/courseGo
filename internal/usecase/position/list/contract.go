@@ -11,4 +11,5 @@ import (
 
 type positionRepository interface {
 	ListPositions(ctx context.Context, tripID uuid.UUID) ([]model.Position, error)
+	ListPositionsFiltered(ctx context.Context, tripID uuid.UUID, filter model.PositionFilter) ([]model.Position, error)
 }

@@ -19,6 +19,13 @@ type Position struct {
 	// StaleTrip represents an active trip requiring a position update.
 }
 
+// PositionFilter narrows a positions query; zero values mean "no restriction".
+type PositionFilter struct {
+	From  *time.Time
+	To    *time.Time
+	Limit int
+}
+
 // StaleTrip represents an active trip requiring a position update.
 type StaleTrip struct {
 	ID       uuid.UUID

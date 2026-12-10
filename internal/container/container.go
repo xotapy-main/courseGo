@@ -10,15 +10,25 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/xotapy-main/courseGo/internal/config"
+	"github.com/xotapy-main/courseGo/internal/consumer/tripcommands"
 	"github.com/xotapy-main/courseGo/internal/domain/trip"
 	"github.com/xotapy-main/courseGo/internal/gateway/push"
 	api "github.com/xotapy-main/courseGo/internal/generated"
+	grpcserver "github.com/xotapy-main/courseGo/internal/grpc"
+	grpcposcreate "github.com/xotapy-main/courseGo/internal/grpc/position/create"
+	grpcposlist "github.com/xotapy-main/courseGo/internal/grpc/position/list"
+	grpcwatch "github.com/xotapy-main/courseGo/internal/grpc/position/watch"
+	grpccreate "github.com/xotapy-main/courseGo/internal/grpc/trip/create"
+	grpcfinish "github.com/xotapy-main/courseGo/internal/grpc/trip/finish"
+	grpcget "github.com/xotapy-main/courseGo/internal/grpc/trip/get"
 	"github.com/xotapy-main/courseGo/internal/http/domainerror"
 	httpmw "github.com/xotapy-main/courseGo/internal/http/middleware"
 	httpposcreate "github.com/xotapy-main/courseGo/internal/http/position/create"
@@ -26,9 +36,11 @@ import (
 	httpcreate "github.com/xotapy-main/courseGo/internal/http/trip/create"
 	httpfinish "github.com/xotapy-main/courseGo/internal/http/trip/finish"
 	httpget "github.com/xotapy-main/courseGo/internal/http/trip/get"
+	"github.com/xotapy-main/courseGo/internal/infra/kafka"
 	"github.com/xotapy-main/courseGo/internal/infra/postgres"
 	"github.com/xotapy-main/courseGo/internal/infra/postgres/transaction"
 	"github.com/xotapy-main/courseGo/internal/infra/telemetry"
+	"github.com/xotapy-main/courseGo/internal/repository/command"
 	repotrip "github.com/xotapy-main/courseGo/internal/repository/trip"
 	ucposcreate "github.com/xotapy-main/courseGo/internal/usecase/position/create"
 	ucposlist "github.com/xotapy-main/courseGo/internal/usecase/position/list"
@@ -47,6 +59,12 @@ type apiAdapter struct {
 	createPosition *httpposcreate.Handler
 	listPositions  *httpposlist.Handler
 	pool           *pgxpool.Pool
+}
+
+// PushClient is the outbound push gateway used by the worker pool.
+type PushClient interface {
+	RequestPosition(ctx context.Context, driverID, tripID uuid.UUID) error
+	Close()
 }
 
 func (a *apiAdapter) CreateTrip(w http.ResponseWriter, r *http.Request, params api.CreateTripParams) {
@@ -72,9 +90,7 @@ func (a *apiAdapter) ListTripPositions(w http.ResponseWriter, r *http.Request, t
 func (a *apiAdapter) Health(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(api.HealthResponse{
-		Status: "ok",
-	})
+	_ = json.NewEncoder(w).Encode(api.HealthResponse{Status: "ok"})
 }
 
 func (a *apiAdapter) Ready(w http.ResponseWriter, r *http.Request) {
@@ -84,28 +100,29 @@ func (a *apiAdapter) Ready(w http.ResponseWriter, r *http.Request) {
 	if err := a.pool.Ping(ctx); err != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(api.HealthResponse{
-			Status: "unavailable",
-		})
+		_ = json.NewEncoder(w).Encode(api.HealthResponse{Status: "unavailable"})
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(api.HealthResponse{
-		Status: "ok",
-	})
+	_ = json.NewEncoder(w).Encode(api.HealthResponse{Status: "ok"})
 }
 
 // Container is an exported symbol.
 type Container struct {
 	Router         http.Handler
+	GRPCServer     *grpcserver.Server
 	Pool           *pgxpool.Pool
 	Logger         *slog.Logger
 	TracerProvider *sdktrace.TracerProvider
 	MeterProvider  *sdkmetric.MeterProvider
 	Poller         *workerpositions.Poller
-	PushClient     *push.Client
+	PushClient     PushClient
+	Producer       *kafka.Producer
+	DLQPublisher   *kafka.DLQPublisher
+	CmdConsumer    *kafka.Consumer
+	PosHub         *grpcwatch.Hub
 }
 
 // New creates and initializes the application dependency container.
@@ -136,7 +153,18 @@ func New(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 	txMgr := transaction.New(pool)
 	tripRepo := repotrip.New(pool)
-	pushClient := push.NewClient(cfg.PushHTTPURL, cfg.PushRequestTimeout, logger)
+
+	var pushClient PushClient
+	switch cfg.PushTransport {
+	case "http":
+		pushClient = push.NewClient(cfg.PushHTTPURL, cfg.PushRequestTimeout, logger)
+	default:
+		gc, gerr := push.NewGRPCClient(cfg.PushGRPCAddr, cfg.PushRequestTimeout, logger, metrics.RPCClientDuration)
+		if gerr != nil {
+			return nil, fmt.Errorf("push grpc init: %w", gerr)
+		}
+		pushClient = gc
+	}
 
 	poller := workerpositions.New(
 		tripRepo,
@@ -159,16 +187,61 @@ func New(ctx context.Context, cfg *config.Config) (*Container, error) {
 		},
 	)
 
+	// Usecases (business core, untouched by transport choice).
 	createUC := uccreate.New(tripRepo, txMgr)
 	getUC := ucget.New(tripRepo)
 	finishUC := ucfinish.New(tripRepo, txMgr)
 	createPosUC := ucposcreate.New(tripRepo, txMgr, poller)
 	listPosUC := ucposlist.New(tripRepo)
 
+	// Kafka: producer, DLQ, consumer with inbox-based idempotency.
+	producer := kafka.NewProducer(
+		cfg.BrokerBrokers,
+		cfg.TripEventsTopic,
+		cfg.BrokerWriteTimeout,
+		logger,
+		kafka.ProducerMetrics{
+			Published:       metrics.EventsPublished,
+			PublishDuration: metrics.MessagingPublishDuration,
+		},
+	)
+	dlqPublisher := kafka.NewDLQPublisher(cfg.BrokerBrokers, cfg.TripCommandsDLQTopic, cfg.BrokerWriteTimeout, logger)
+	commandRepo := command.New(pool)
+	cmdHandler := tripcommands.New(createUC, commandRepo, txMgr, dlqPublisher, logger, metrics.CommandsConsumed)
+	cmdConsumer := kafka.NewConsumer(
+		cfg.BrokerBrokers,
+		cfg.TripCommandsTopic,
+		cfg.ConsumerGroup,
+		cfg.ConsumerWorkers,
+		cmdHandler.Handle,
+		logger,
+		kafka.ConsumerMetrics{Lag: metrics.ConsumerLag},
+	)
+
+	// Watch hub + decorated usecases: both transports publish events and notify.
+	posHub := grpcwatch.NewHub(logger)
+	finishDecorated := &finishWithEvents{uc: finishUC, pub: producer, hub: posHub, timeout: cfg.BrokerWriteTimeout}
+	createPosDecorated := &positionWithNotify{uc: createPosUC, hub: posHub}
+
+	grpcSrv := grpcserver.New(grpcserver.Config{
+		Addr:           cfg.GRPCAddr,
+		Logger:         logger,
+		Tracer:         otel.Tracer("trip-service"),
+		ServerDuration: metrics.RPCServerDuration,
+		Handlers: grpcserver.Handlers{
+			CreateTrip:         grpccreate.New(createUC),
+			GetTrip:            grpcget.New(getUC),
+			FinishTrip:         grpcfinish.New(finishDecorated),
+			AddPosition:        grpcposcreate.New(createPosDecorated),
+			ListPositions:      grpcposlist.New(listPosUC),
+			WatchTripPositions: grpcwatch.NewHandler(tripRepo, posHub),
+		},
+	})
+
 	createH := httpcreate.New(createUC, logger, metrics.TripsCreated)
 	getH := httpget.New(getUC)
-	finishH := httpfinish.New(finishUC, logger, metrics.TripsCompleted)
-	createPosH := httpposcreate.New(createPosUC, logger, metrics.PositionsSaved)
+	finishH := httpfinish.New(finishDecorated, logger, metrics.TripsCompleted)
+	createPosH := httpposcreate.New(createPosDecorated, logger, metrics.PositionsSaved)
 	listPosH := httpposlist.New(listPosUC)
 
 	adapter := &apiAdapter{
@@ -197,11 +270,16 @@ func New(ctx context.Context, cfg *config.Config) (*Container, error) {
 
 	return &Container{
 		Router:         r,
+		GRPCServer:     grpcSrv,
 		Pool:           pool,
 		Logger:         logger,
 		TracerProvider: tp,
 		MeterProvider:  mp,
 		Poller:         poller,
 		PushClient:     pushClient,
+		Producer:       producer,
+		DLQPublisher:   dlqPublisher,
+		CmdConsumer:    cmdConsumer,
+		PosHub:         posHub,
 	}, nil
 }
