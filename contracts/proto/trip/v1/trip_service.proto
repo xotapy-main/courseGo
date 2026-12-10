@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package tripgo.trip.v1;
+
+option go_package = "github.com/xotapy-main/courseGo/internal/generated/trip/v1;tripv1";
+
+import "google/protobuf/timestamp.proto";
+
+// TripService provides the same operations as the HTTP API over gRPC.
+service TripService {
+  rpc CreateTrip(CreateTripRequest) returns (Trip);
+  rpc GetTrip(GetTripRequest) returns (Trip);
+  rpc FinishTrip(FinishTripRequest) returns (Trip);
+  rpc AddPosition(AddPositionRequest) returns (Position);
+  rpc ListPositions(ListPositionsRequest) returns (ListPositionsResponse);
+  // WatchTripPositions streams positions of a trip as they are saved.
+  rpc WatchTripPositions(WatchTripPositionsRequest) returns (stream Position);
+}
+
+// Coordinates is a WGS 84 geographic point.
+message Coordinates {
+  double latitude = 1;
+  double longitude = 2;
+}
+
+// TripStatus is the lifecycle status of a trip.
+enum TripStatus {
+  TRIP_STATUS_UNSPECIFIED = 0;
+  TRIP_STATUS_ACTIVE = 1;
+  TRIP_STATUS_COMPLETED = 2;
+}
+
+// Trip is a ride entity.
+message Trip {
+  string id = 1;
+  string user_id = 2;
+  string driver_id = 3;
+  Coordinates start_point = 4;
+  Coordinates end_point = 5;
+  int64 price = 6;
+  TripStatus status = 7;
+  google.protobuf.Timestamp started_at = 8;
+  // finished_at is unset while the trip is active.
+  google.protobuf.Timestamp finished_at = 9;
+  // last_position_at is unset until the first position is saved.
+  google.protobuf.Timestamp last_position_at = 10;
+}
+
+// Position is a recorded geographic point of a trip.
+message Position {
+  int64 id = 1;
+  string trip_id = 2;
+  Coordinates coordinates = 3;
+  google.protobuf.Timestamp recorded_at = 4;
+}
+
+message CreateTripRequest {
+  string user_id = 1;
+  string driver_id = 2;
+  Coordinates start_point = 3;
+  Coordinates end_point = 4;
+  int64 price = 5;
+}
+
+message GetTripRequest {
+  string trip_id = 1;
+}
+
+message FinishTripRequest {
+  string trip_id = 1;
+}
+
+message AddPositionRequest {
+  string trip_id = 1;
+  Coordinates coordinates = 2;
+  google.protobuf.Timestamp recorded_at = 3;
+}
+
+message ListPositionsRequest {
+  string trip_id = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+  int32 limit = 4;
+}
+
+message ListPositionsResponse {
+  repeated Position positions = 1;
+}
+
+message WatchTripPositionsRequest {
+  string trip_id = 1;
+}
